@@ -159,8 +159,7 @@ _M.createFromJpegStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromJpegPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromJpegPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -177,8 +176,7 @@ _M.createFromGifStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromGifPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromGifPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -195,8 +193,7 @@ _M.createFromPngStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromPngPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromPngPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -213,8 +210,7 @@ _M.createFromGdStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromGdPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromGdPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -231,8 +227,7 @@ _M.createFromGd2Str = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromGd2Ptr(len(blob), data)
+    local im = libgd.gdImageCreateFromGd2Ptr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -269,8 +264,7 @@ _M.createFromGd2PartStr = function(blob, sx, sy, w, h)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromGd2PartPtr(len(blob), data, sx, sy, w, h)
+    local im = libgd.gdImageCreateFromGd2PartPtr(len(blob), blob, sx, sy, w, h)
     if im == nil then
         return nil, "create failed"
     end
@@ -328,8 +322,7 @@ _M.createFromBmpStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromBmpPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromBmpPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -346,8 +339,7 @@ _M.createFromTgaStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromTgaPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromTgaPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -359,8 +351,7 @@ _M.createFromWebpStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromWebpPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromWebpPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end
@@ -377,8 +368,7 @@ _M.createFromTiffStr = function(blob)
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
         return nil, "blob could not accept"
     end
-    local data = util.get_char_ptr(blob)
-    local im = libgd.gdImageCreateFromTiffPtr(len(blob), data)
+    local im = libgd.gdImageCreateFromTiffPtr(len(blob), blob)
     if im == nil then
         return nil, "create failed"
     end

@@ -285,28 +285,28 @@ ffi.cdef([[
 	gdImagePtr gdImageCreateFromJpegEx(FILE *infile, int ignore_warning);
 	gdImagePtr gdImageCreateFromJpegCtx(gdIOCtxPtr infile);
 	gdImagePtr gdImageCreateFromJpegCtxEx(gdIOCtxPtr infile, int ignore_warning);
-	gdImagePtr gdImageCreateFromJpegPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromJpegPtr(int size, const void *data);
 	gdImagePtr gdImageCreateFromJpegPtrEx(int size, void *data, int ignore_warning);
 
 	gdImagePtr gdImageCreateFromGif(FILE *fd);
 	gdImagePtr gdImageCreateFromGifCtx(gdIOCtxPtr in);
-	gdImagePtr gdImageCreateFromGifPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromGifPtr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromPng(FILE *fd);
 	gdImagePtr gdImageCreateFromPngCtx(gdIOCtxPtr in);
-	gdImagePtr gdImageCreateFromPngPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromPngPtr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromGd(FILE *in);
 	gdImagePtr gdImageCreateFromGdCtx(gdIOCtxPtr in);
-	gdImagePtr gdImageCreateFromGdPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromGdPtr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromGd2(FILE *in);
 	gdImagePtr gdImageCreateFromGd2Ctx(gdIOCtxPtr in);
-	gdImagePtr gdImageCreateFromGd2Ptr(int size, void *data);
+	gdImagePtr gdImageCreateFromGd2Ptr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromGd2Part(FILE *in, int srcx, int srcy, int w, int h);
 	gdImagePtr gdImageCreateFromGd2PartCtx(gdIOCtxPtr in, int srcx, int srcy, int w, int h);
-	gdImagePtr gdImageCreateFromGd2PartPtr(int size, void *data, int srcx, int srcy, int w, int h);
+	gdImagePtr gdImageCreateFromGd2PartPtr(int size, const void *data, int srcx, int srcy, int w, int h);
 
 	gdImagePtr gdImageCreateFromXbm(FILE *in);
 	void gdImageXbmCtx(gdImagePtr image, char* file_name, int fg, gdIOCtxPtr out);
@@ -317,19 +317,19 @@ ffi.cdef([[
 	gdImagePtr gdImageCreateFromWBMPPtr(int size, void *data);
 
 	gdImagePtr gdImageCreateFromWebp(FILE *inFile);
-	gdImagePtr gdImageCreateFromWebpPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromWebpPtr(int size, const void *data);
 	gdImagePtr gdImageCreateFromWebpCtx(gdIOCtxPtr infile);
 
 	gdImagePtr gdImageCreateFromTiff(FILE *inFile);
 	gdImagePtr gdImageCreateFromTiffCtx(gdIOCtxPtr infile);
-	gdImagePtr gdImageCreateFromTiffPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromTiffPtr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromTga(FILE *fp);
 	gdImagePtr gdImageCreateFromTgaCtx(gdIOCtxPtr ctx);
-	gdImagePtr gdImageCreateFromTgaPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromTgaPtr(int size, const void *data);
 
 	gdImagePtr gdImageCreateFromBmp(FILE *inFile);
-	gdImagePtr gdImageCreateFromBmpPtr(int size, void *data);
+	gdImagePtr gdImageCreateFromBmpPtr(int size, const void *data);
 	gdImagePtr gdImageCreateFromBmpCtx(gdIOCtxPtr infile);
 
 	gdImagePtr gdImageCreateFromHeif(FILE *inFile);

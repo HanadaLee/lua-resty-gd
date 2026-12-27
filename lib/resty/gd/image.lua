@@ -8,22 +8,38 @@ local mt = { __index = _M }
 
 local ffi = require('ffi')
 local ffi_new = ffi.new
+local ffi_cast = ffi.cast
+local uintptr_t = ffi.typeof("uintptr_t")
 local bit = require('bit')
 local libgd = require('resty.gd.libgd')
 local base = require('resty.gd.base')
 local util = require('resty.gd.util')
 
+local is_int = util.is_int
+local is_image_ptr = util.is_image_ptr
 local ffi_gc = ffi.gc
 local ffi_string = ffi.string
+local ffi_istype = ffi.istype
 local bit_band = bit.band
 local bit_rshift = bit.rshift
 
 local setmetatable = setmetatable
 local tonumber = tonumber
+local tostring = tostring
 local type = type
 local open = io.open
 local byte = string.byte
 local pcall = pcall
+local pairs = pairs
+
+local borrowed_count = {}
+local pending_destroy = {}
+local live_states = {}
+local destroy_image
+
+local function pointer_address(im)
+    return tostring(ffi_cast(uintptr_t, im))
+end
 
 
 local function gd_ptr_to_string(blob, size)
@@ -84,7 +100,7 @@ end
 
 local function palette_color(self, color, channel)
     local colors_total = tonumber(self.im.colorsTotal)
-    if color >= colors_total then
+    if not is_int(color, 0, colors_total - 1) then
         return nil, "color out of palette range"
     end
     if channel == "red" then
@@ -102,7 +118,7 @@ end
 
 local function color_component(self, color, channel, shift, mask)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return nil, "color must be a number not less than 0"
     end
 
@@ -129,31 +145,48 @@ end
 
 
 _M.new = function(self, image)
-    if not image then
+    if not is_image_ptr(image) then
         return nil, "create failed"
     end
 
+    local addr = pointer_address(image)
+    local state = {
+        raw = ffi_cast("gdImagePtr", image),
+        alive = true,
+    }
+    live_states[addr] = state
+    local im = ffi_gc(image, function(ptr)
+        ptr.brush = nil
+        ptr.tile = nil
+        state.alive = false
+        state.raw = nil
+        live_states[addr] = nil
+        destroy_image(ptr)
+    end)
+
     return setmetatable({
-        im = ffi_gc(image, libgd.gdImageDestroy),
+        im = im,
         _owned = true,
+        _borrow_state = state,
     }, mt)
 end
 
 
 _M.wrap = function(self, image)
-    if not image then
+    if not is_image_ptr(image) then
         return nil, "wrap failed"
     end
 
     return setmetatable({
         im = image,
         _owned = false,
+        _borrow_state = live_states[pointer_address(image)],
     }, mt)
 end
 
 
 _M.free = function(self, str)
-    if str then
+    if str ~= nil and str ~= false then
         libgd.gdFree(str)
         return true
     end
@@ -163,7 +196,7 @@ end
 
 _M.createPaletteFromTrueColor = function(self, dither, colors)
     colors = tonumber(colors)
-    if not colors or colors <= 0 or colors > base.gdMaxColors then
+    if not is_int(colors, 1, base.gdMaxColors) then
         return nil, "colors must be a number greater than zero and not greater than 256"
     end
 
@@ -174,7 +207,7 @@ _M.createPaletteFromTrueColor = function(self, dither, colors)
     end
     local image = self.im
     image = libgd.gdImageCreatePaletteFromTrueColor(image, dither, colors)
-    if not image then
+    if image == nil then
         return nil, "create failed"
     end
     return self:new(image)
@@ -188,15 +221,15 @@ end
 
 _M.neuQuant = function(self, max_color, sample_factor)
     max_color = tonumber(max_color)
-    if not max_color or max_color < 1 then
-        return nil, "max_color must be a number >= 1"
+    if not is_int(max_color, 1, base.gdMaxColors) then
+        return nil, "max_color must be an integer between 1 and 256"
     end
     sample_factor = tonumber(sample_factor) or 10
-    if sample_factor < 1 or sample_factor > 10 then
+    if not is_int(sample_factor, 1, 10) then
         return nil, "sample_factor must be between 1 and 10"
     end
     local im = libgd.gdImageNeuQuant(self.im, max_color, sample_factor)
-    if not im then
+    if im == nil then
         return nil, "neuQuant failed"
     end
     return self:new(im)
@@ -226,7 +259,7 @@ end
 
 _M.trueColorToPalette = function(self, dither, colors)
     colors = tonumber(colors)
-    if not colors or colors <= 0 or colors > base.gdMaxColors then
+    if not is_int(colors, 1, base.gdMaxColors) then
         return false, "colors must be a number greater than 0 and not greater than 256"
     end
 
@@ -464,7 +497,7 @@ _M.colorAllocate = function(self, red, green, blue)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
 
@@ -483,10 +516,10 @@ _M.colorAllocateAlpha = function(self, red, green, blue, alpha)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
-    if not alpha or alpha < 0 then
+    if not is_int(alpha, 0) then
         return nil, "alpha must be a number not less than 0"
     end
 
@@ -504,7 +537,7 @@ _M.colorClosest = function(self, red, green, blue)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
 
@@ -523,10 +556,10 @@ _M.colorClosestAlpha = function(self, red, green, blue, alpha)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
-    if not alpha or alpha < 0 then
+    if not is_int(alpha, 0) then
         return nil, "alpha must be a number not less than 0"
     end
 
@@ -544,7 +577,7 @@ _M.colorClosestHWB = function(self, red, green, blue)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
 
@@ -562,7 +595,7 @@ _M.colorExact = function(self, red, green, blue)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
 
@@ -581,10 +614,10 @@ _M.colorExactAlpha = function(self, red, green, blue, alpha)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
-    if not alpha or alpha < 0 then
+    if not is_int(alpha, 0) then
         return nil, "alpha must be a number not less than 0"
     end
 
@@ -602,7 +635,7 @@ _M.colorResolve = function(self, red, green, blue)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
 
@@ -621,10 +654,10 @@ _M.colorResolveAlpha = function(self, red, green, blue, alpha)
     if not red or not green or not blue then
         return nil, "red green blue must be a number"
     end
-    if red < 0 or green < 0 or blue < 0 then
+    if not is_int(red, 0) or not is_int(green, 0) or not is_int(blue, 0) then
         return nil, "red green blue must be a number not less than 0"
     end
-    if not alpha or alpha < 0 then
+    if not is_int(alpha, 0) then
         return nil, "alpha must be a number not less than 0"
     end
 
@@ -674,7 +707,7 @@ end
 
 _M.colorTransparent = function(self, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -685,7 +718,7 @@ end
 
 _M.colorDeallocate = function(self, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -696,7 +729,7 @@ end
 
 _M.boundsSafe = function(self, x, y)
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     return libgd.gdImageBoundsSafe(self.im, x, y) ~= base.GD_ZERO
@@ -705,7 +738,7 @@ end
 
 _M.getPixel = function(self, x, y)
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     return libgd.gdImageGetPixel(self.im, x, y)
@@ -714,7 +747,7 @@ end
 
 _M.getTrueColorPixel = function(self, x, y)
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return nil, "x y must be a number not less than 0"
     end
     return libgd.gdImageGetTrueColorPixel(self.im, x, y)
@@ -724,8 +757,12 @@ end
 _M.setPixel = function(self, x, y, color)
     x, y = tonumber(x), tonumber(y)
     color = tonumber(color)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
+    end
+
+    if not is_int(color, -2147483648) then
+        return false, "color must be a signed 32-bit integer"
     end
 
     libgd.gdImageSetPixel(self.im, x, y, color)
@@ -831,7 +868,7 @@ end
 
 _M.polygon = function(self, points, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -852,7 +889,7 @@ end
 
 _M.filledPolygon = function(self, points, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -873,7 +910,7 @@ end
 
 _M.openPolygon = function(self, points, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -934,10 +971,10 @@ end
 _M.fill = function(self, x, y, color)
     x, y = tonumber(x), tonumber(y)
     color = tonumber(color)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
 
@@ -962,10 +999,10 @@ _M.fillToBorder = function(self, x, y, border, color)
     x, y = tonumber(x), tonumber(y)
     color = tonumber(color)
     border = tonumber(border)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
-    if not border or not color or border < 0 or color < 0 then
+    if not is_int(border, 0) or not is_int(color, 0) then
         return false, "boarder color must be a number not less than 0"
     end
     libgd.gdImageFillToBorder(self.im, x, y, border, color)
@@ -975,7 +1012,7 @@ end
 
 _M.setAntiAliased = function(self, color)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     libgd.gdImageSetAntiAliased(self.im, color)
@@ -985,7 +1022,7 @@ end
 
 _M.setAntiAliasedDontBlend = function(self, color, dont_blend)
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     local db = 0
@@ -995,15 +1032,116 @@ _M.setAntiAliasedDontBlend = function(self, color, dont_blend)
 end
 
 
-_M.setBrush = function(self, brush)
-    if not brush then
-        return false, "brush not specifed"
+-- libgd borrows these pointers. Track aliases by address so cdata identity
+-- differences cannot release a still-referenced image, and guard each slot
+-- with ffi.gc so GC without explicit destroy() also releases references.
+local function release_borrowed_addr(addr)
+    local count = borrowed_count[addr]
+    if not count then
+        return
     end
-    if type(brush) ~= 'cdata' then
+    count = count - 1
+    if count == 0 then
+        borrowed_count[addr] = nil
+        local pending = pending_destroy[addr]
+        if pending ~= nil then
+            pending_destroy[addr] = nil
+            libgd.gdImageDestroy(pending)
+        end
+    else
+        borrowed_count[addr] = count
+    end
+end
+
+destroy_image = function(im)
+    local addr = pointer_address(im)
+    if borrowed_count[addr] then
+        pending_destroy[addr] = ffi_cast("gdImagePtr", im)
+    else
+        libgd.gdImageDestroy(im)
+    end
+end
+
+local function release_borrowed_slot(slot, clear_target)
+    if not slot.active then
+        return
+    end
+    slot.active = false
+
+    if clear_target and slot.target ~= nil and slot.target.alive
+        and slot.target.raw ~= nil
+    then
+        local current = slot.target.raw[slot.field]
+        if current ~= nil and pointer_address(current) == slot.addr then
+            slot.target.raw[slot.field] = nil
+        end
+    end
+
+    release_borrowed_addr(slot.addr)
+end
+
+local function retain_borrowed(target, field, im)
+    local addr = pointer_address(im)
+    borrowed_count[addr] = (borrowed_count[addr] or 0) + 1
+    local slot = {
+        active = true,
+        addr = addr,
+        field = field,
+        target = target,
+    }
+    local guard = ffi_new("char[1]")
+    ffi_gc(guard, function()
+        release_borrowed_slot(slot, true)
+    end)
+    return {
+        guard = guard,
+        slot = slot,
+    }
+end
+
+local function release_slot(self, field, guard_field, target, target_field)
+    local old = self[field]
+    local slot = self[guard_field]
+    self[field] = nil
+    self[guard_field] = nil
+
+    if old ~= nil and target ~= nil then
+        local current = target[target_field]
+        if current ~= nil and pointer_address(current) == pointer_address(old) then
+            target[target_field] = nil
+        end
+    end
+
+    if slot ~= nil then
+        ffi_gc(slot.guard, nil)
+        release_borrowed_slot(slot.slot, false)
+    end
+end
+
+local function replace_borrowed(self, field, guard_field, im, target_field)
+    local old = self[field]
+    if old ~= nil and pointer_address(old) == pointer_address(im) then
+        self[field] = im
+        return
+    end
+    local target = self._owned == false and self._borrow_state or nil
+    local slot = retain_borrowed(target, target_field, im)
+    local old_guard = self[guard_field]
+    self[field] = im
+    self[guard_field] = slot
+    if old_guard ~= nil then
+        ffi_gc(old_guard.guard, nil)
+        release_borrowed_slot(old_guard.slot, false)
+    end
+end
+
+_M.setBrush = function(self, brush)
+    if not is_image_ptr(brush) then
         return false, "brush must be cdata<gdImagePtr>"
     end
 
     libgd.gdImageSetBrush(self.im, brush)
+    replace_borrowed(self, "_brush", "_brush_guard", brush, "brush")
     return true
 end
 
@@ -1030,14 +1168,12 @@ end
 
 
 _M.setTile = function(self, tile)
-    if not tile then
-        return false, "brush not specifed"
-    end
-    if type(tile) ~= 'cdata' then
-        return false, "brush must be cdata<gdImagePtr>"
+    if not is_image_ptr(tile) then
+        return false, "tile must be cdata<gdImagePtr>"
     end
 
     libgd.gdImageSetTile(self.im, tile)
+    replace_borrowed(self, "_tile", "_tile_guard", tile, "tile")
     return true
 end
 
@@ -1096,15 +1232,15 @@ _M.setInterlace = _M.setInterlaced
 
 
 _M.string = function(self, font, x, y, s, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     if not s or type(s) ~= 'string' then
@@ -1117,15 +1253,15 @@ end
 
 
 _M.stringUp = function(self, font, x, y, s, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     if not s or type(s) ~= 'string' then
@@ -1138,16 +1274,16 @@ end
 
 
 _M.char = function(self, font, x, y, c, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     c = tonumber(c)
     color = tonumber(color)
-    if not c or not color or color < 0 then
+    if not is_int(c, -2147483648) or not is_int(color, 0) then
         return false, "c and color must be numbers"
     end
     libgd.gdImageChar(self.im, font, x, y, c, color)
@@ -1156,16 +1292,16 @@ end
 
 
 _M.charUp = function(self, font, x, y, c, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     c = tonumber(c)
     color = tonumber(color)
-    if not c or not color or color < 0 then
+    if not is_int(c, -2147483648) or not is_int(color, 0) then
         return false, "c and color must be numbers"
     end
     libgd.gdImageCharUp(self.im, font, x, y, c, color)
@@ -1184,15 +1320,15 @@ end
 
 
 _M.string16 = function(self, font, x, y, s, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     if not s or type(s) ~= 'string' then
@@ -1210,15 +1346,15 @@ end
 
 
 _M.stringUp16 = function(self, font, x, y, s, color)
-    if not font or type(font) ~= 'cdata' then
+    if font == nil or not ffi_istype("gdFontPtr", font) then
         return false, "font must be specified as cdata<gdFontPtr>"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     if not s or type(s) ~= 'string' then
@@ -1262,7 +1398,7 @@ _M.stringFT = function(self, foreground, font, size, ang, x, y, str)
         return nil, "ang must be a number"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     if not str or type(str) ~= 'string' then
@@ -1280,7 +1416,7 @@ end
 
 _M.clone = function(self)
     local im = libgd.gdImageClone(self.im)
-    if not im then
+    if im == nil then
         return nil, "clone failed"
     end
     return self:new(im)
@@ -1395,7 +1531,7 @@ _M.stringFTEx = function(self, foreground, font, size, ang, x, y, str, extr)
         return nil, "ang must be a number"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     if not str or type(str) ~= 'string' then
@@ -1457,7 +1593,7 @@ fillPortion, fontname, points, top, bottom, color)
         return nil, "bottom must be a string"
     end
     color = tonumber(color)
-    if not color or color < 0 then
+    if not is_int(color, 0) then
         return false, "color must be a number not less than 0"
     end
     local err = libgd.gdImageStringFTCircle(self.im, x, y, radius, textRadius,
@@ -1553,6 +1689,50 @@ disposal, previm)
     local blob = libgd.gdImageGifAnimAddPtr(self.im, size, localcm, leftOfs, topOfs, delay,
         disposal, previm)
     return gd_ptr_to_string(blob, size)
+end
+
+
+-- Check at call time so a method saved before destroy is also guarded.
+local function checked(method)
+    return function(self, ...)
+        if type(self) ~= "table" or self.im == nil then
+            return nil, "image has been destroyed"
+        end
+        return method(self, ...)
+    end
+end
+
+
+for name, method in pairs(_M) do
+    if type(method) == "function" and name ~= "new" and name ~= "wrap"
+        and name ~= "free" and name ~= "gifAnimEndStr"
+    then
+        _M[name] = checked(method)
+    end
+end
+
+
+_M.destroy = function(self)
+    if type(self) ~= "table" or self.im == nil then
+        return false
+    end
+
+    local im = self.im
+    local state = self._borrow_state
+    local target = (state == nil or state.alive) and im or nil
+    release_slot(self, "_brush", "_brush_guard", target, "brush")
+    release_slot(self, "_tile", "_tile_guard", target, "tile")
+    self.im = nil
+    if self._owned ~= false then
+        if state ~= nil then
+            state.alive = false
+            state.raw = nil
+        end
+        live_states[pointer_address(im)] = nil
+        ffi_gc(im, nil)
+        destroy_image(im)
+    end
+    return true
 end
 
 

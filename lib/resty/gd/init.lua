@@ -12,9 +12,11 @@ local image = require('resty.gd.image')
 local bit = require('bit')
 
 local ffi = require('ffi')
-local ffi_gc = ffi.gc
+local is_int = util.is_int
+local is_image_ptr = util.is_image_ptr
 local ffi_string = ffi.string
 local tonumber = tonumber
+local huge = math.huge
 local type = type
 local len = string.len
 local open = io.open
@@ -90,7 +92,7 @@ local function get_font(name)
     local ok, font = pcall(function()
         return libgd[name]()
     end)
-    if ok then
+    if ok and font ~= nil then
         return font
     end
     return nil
@@ -98,34 +100,23 @@ end
 
 
 local function get_image_ptr(value, name)
-    if value and type(value) == 'cdata' then
-        return value
+    if type(value) == 'table' then
+        value = value.im
     end
-    if value and type(value) == 'table' and type(value.im) == 'cdata' then
-        return value.im
+    if is_image_ptr(value) then
+        return value
     end
     return nil, name .. " must be specified as gd image object or cdata<gdImagePtr>"
 end
 
 
-_M.destroy = function(image)
-    if image and image.im then
-        local im = image.im
-        image.im = nil
-        if image._owned ~= false then
-            ffi_gc(im, nil)
-            libgd.gdImageDestroy(im)
-        end
-        return true
-    end
-    return false
-end
+_M.destroy = image.destroy
 
 
 _M.create = function(sx, sy)
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx <= 0 or sy <= 0 then
-        return nil, "sx and sy must be a number greater than 0"
+    if not is_int(sx, 1) or not is_int(sy, 1) then
+        return nil, "sx and sy must be positive 32-bit integers"
     end
     local im = libgd.gdImageCreate(sx, sy)
     if im == nil then
@@ -139,8 +130,8 @@ _M.createPalette = _M.create
 
 _M.createTrueColor = function(sx, sy)
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx <= 0 or sy <= 0 then
-        return nil, "sx and sy must be a number greater than 0"
+    if not is_int(sx, 1) or not is_int(sy, 1) then
+        return nil, "sx and sy must be positive 32-bit integers"
     end
     local im = libgd.gdImageCreateTrueColor(sx, sy)
     if im == nil then
@@ -237,11 +228,11 @@ end
 
 _M.createFromGd2Part = function(fname, sx, sy, w, h)
     sx, sy, w, h = tonumber(sx), tonumber(sy), tonumber(w), tonumber(h)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return nil, "sx and sy must be a number not less than 0"
     end
-    if not w or not h or w < 0 or h < 0 then
-        return nil, "w and h must be a number not less than 0"
+    if not is_int(w, 1) or not is_int(h, 1) then
+        return nil, "w and h must be positive 32-bit integers"
     end
 
     local blob, err = read_file(fname)
@@ -254,11 +245,11 @@ end
 
 _M.createFromGd2PartStr = function(blob, sx, sy, w, h)
     sx, sy, w, h = tonumber(sx), tonumber(sy), tonumber(w), tonumber(h)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return nil, "sx and sy must be a number not less than 0"
     end
-    if not w or not h or w < 0 or h < 0 then
-        return nil, "w and h must be a number not less than 0"
+    if not is_int(w, 1) or not is_int(h, 1) then
+        return nil, "w and h must be positive 32-bit integers"
     end
 
     if not blob or type(blob) ~= 'string' or len(blob) <= 0 then
@@ -377,7 +368,7 @@ end
 
 
 _M.png = function(im, fname)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -387,7 +378,7 @@ end
 
 
 _M.pngEx = function(im, fname, compression_level)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -397,7 +388,7 @@ end
 
 
 _M.gif = function(im, fname)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -407,7 +398,7 @@ end
 
 
 _M.gd = function(im, fname)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -417,7 +408,7 @@ end
 
 
 _M.gd2 = function(im, fname, chunk_size, format)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -427,7 +418,7 @@ end
 
 
 _M.wbmp = function(im, foreground, fname)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -438,24 +429,24 @@ end
 
 _M.copy = function(dst, src, dx, dy, sx, sy, w, h)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not is_int(dx, 0) or not is_int(dy, 0) then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     w, h = tonumber(w), tonumber(h)
-    if not w or not h or w < 0 or h < 0 then
+    if not is_int(w, 0) or not is_int(h, 0) then
         return false, "w and h must be a number not less than 0"
     end
     libgd.gdImageCopy(dst_ptr, src_ptr, dx, dy, sx, sy, w, h)
@@ -465,28 +456,28 @@ end
 
 _M.copyResized = function(dst, src, dx, dy, sx, sy, dw, dh, sw, sh)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not is_int(dx, 0) or not is_int(dy, 0) then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     dw, dh = tonumber(dw), tonumber(dh)
-    if not dw or not dh or dw <= 0 or dh <= 0 then
+    if not is_int(dw, 1) or not is_int(dh, 1) then
         return false, "dw and dh must be a positive number"
     end
     sw, sh = tonumber(sw), tonumber(sh)
-    if not sw or not sh or sw <= 0 or sh <= 0 then
+    if not is_int(sw, 1) or not is_int(sh, 1) then
         return false, "sw and sh must be a positive number"
     end
 
@@ -497,28 +488,28 @@ end
 
 _M.copyResampled = function(dst, src, dx, dy, sx, sy, dw, dh, sw, sh)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not is_int(dx, 0) or not is_int(dy, 0) then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     dw, dh = tonumber(dw), tonumber(dh)
-    if not dw or not dh or dw <= 0 or dh <= 0 then
+    if not is_int(dw, 1) or not is_int(dh, 1) then
         return false, "dw and dh must be a positive number"
     end
     sw, sh = tonumber(sw), tonumber(sh)
-    if not sw or not sh or sw <= 0 or sh <= 0 then
+    if not is_int(sw, 1) or not is_int(sh, 1) then
         return false, "sw and sh must be a positive number"
     end
 
@@ -529,24 +520,26 @@ end
 
 _M.copyRotated = function(dst, src, dx, dy, sx, sy, sw, sh, angle)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not (dx and dx >= 0 and dx < huge)
+        or not (dy and dy >= 0 and dy < huge)
+    then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     sw, sh = tonumber(sw), tonumber(sh)
-    if not sw or not sh or sw < 0 or sh < 0 then
+    if not is_int(sw, 0) or not is_int(sh, 0) then
         return false, "sw and sh must be a number not less than 0"
     end
     angle = tonumber(angle)
@@ -561,24 +554,24 @@ end
 
 _M.copyMerge = function(dst, src, dx, dy, sx, sy, sw, sh, pct)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not is_int(dx, 0) or not is_int(dy, 0) then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     sw, sh = tonumber(sw), tonumber(sh)
-    if not sw or not sh or sw < 0 or sh < 0 then
+    if not is_int(sw, 0) or not is_int(sh, 0) then
         return false, "sw and sh must be a number not less than 0"
     end
     pct = tonumber(pct)
@@ -593,24 +586,24 @@ end
 
 _M.copyMergeGray = function(dst, src, dx, dy, sx, sy, sw, sh, pct)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
 
     dx, dy = tonumber(dx), tonumber(dy)
-    if not dx or not dy or dx < 0 or dy < 0 then
+    if not is_int(dx, 0) or not is_int(dy, 0) then
         return false, "dx and dy must be a number not less than 0"
     end
     sx, sy = tonumber(sx), tonumber(sy)
-    if not sx or not sy or sx < 0 or sy < 0 then
+    if not is_int(sx, 0) or not is_int(sy, 0) then
         return false, "sx and sy must be a number not less than 0"
     end
     sw, sh = tonumber(sw), tonumber(sh)
-    if not sw or not sh or sw < 0 or sh < 0 then
+    if not is_int(sw, 0) or not is_int(sh, 0) then
         return false, "sw and sh must be a number not less than 0"
     end
     pct = tonumber(pct)
@@ -624,7 +617,7 @@ end
 
 
 _M.polygon = function(im, points, color)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -634,7 +627,7 @@ end
 
 
 _M.filledPolygon = function(im, points, color)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -644,7 +637,7 @@ end
 
 
 _M.openPolygon = function(im, points, color)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -654,7 +647,7 @@ end
 
 
 _M.setStyle = function(im, styles)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -664,7 +657,7 @@ end
 
 
 _M.alphaBlending = function(im, blending)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -674,7 +667,7 @@ end
 
 
 _M.saveAlpha = function(im, save_or_not)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -685,7 +678,7 @@ end
 
 _M.interlace = function(im)
     local im_ptr, err = get_image_ptr(im, "im")
-    if not im_ptr then
+    if im_ptr == nil then
         return false, err
     end
 
@@ -696,7 +689,7 @@ end
 
 _M.setInterlaced = function(im, interlace_arg)
     local im_ptr, err = get_image_ptr(im, "im")
-    if not im_ptr then
+    if im_ptr == nil then
         return false, err
     end
 
@@ -707,7 +700,7 @@ _M.setInterlace = _M.setInterlaced
 
 
 _M.getClip = function(im)
-    if not im or type(im) ~= 'cdata' then
+    if not is_image_ptr(im) then
         return false, "im must be specified as cdata<gdImagePtr>"
     end
 
@@ -718,11 +711,11 @@ end
 
 _M.paletteCopy = function(dst, src)
     local dst_ptr, err = get_image_ptr(dst, "dst")
-    if not dst_ptr then
+    if dst_ptr == nil then
         return false, err
     end
     local src_ptr, err = get_image_ptr(src, "src")
-    if not src_ptr then
+    if src_ptr == nil then
         return false, err
     end
     libgd.gdImagePaletteCopy(dst_ptr, src_ptr)
@@ -766,7 +759,7 @@ _M.stringFT = function(foreground, font, size, ang, x, y, str)
         return nil, "ang must be a number"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     if not str or type(str) ~= 'string' then
@@ -799,7 +792,7 @@ _M.stringFTEx = function(foreground, font, size, ang, x, y, str, extr)
         return nil, "ang must be a number"
     end
     x, y = tonumber(x), tonumber(y)
-    if not x or not y or x < 0 or y < 0 then
+    if not is_int(x, 0) or not is_int(y, 0) then
         return false, "x y must be a number not less than 0"
     end
     if not str or type(str) ~= 'string' then

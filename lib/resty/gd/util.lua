@@ -8,9 +8,20 @@ local _M = { _NAME = modulename }
 local ffi = require('ffi')
 local ffi_new = ffi.new
 local ffi_copy = ffi.copy
+local ffi_istype = ffi.istype
 
 local tonumber = tonumber
 local type = type
+
+
+_M.is_int = function(n, minimum, maximum)
+    return n and n >= minimum and n <= (maximum or 2147483647) and n % 1 == 0
+end
+
+
+_M.is_image_ptr = function(ptr)
+    return ptr ~= nil and ffi_istype("gdImagePtr", ptr)
+end
 
 
 _M.get_char_ptr = function(str)
